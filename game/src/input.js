@@ -1,53 +1,78 @@
-// Keyboard and pointer input. Held keys give a steering direction; one-shot presses (start or
-// restart, pause) are queued as bit flags and taken once by the loop, so a press between two
-// frames is never lost and never counted twice.
+import { VIEW } from './config.js';
 
-export const ACTION_CONFIRM = 1;
-export const ACTION_PAUSE = 2;
+const KEYS = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  'Space', 'KeyE', 'Enter', 'Escape', 'KeyP', 'KeyM', 'KeyR', 'Tab',
+  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7',
+]);
 
-const LEFT = new Set(['ArrowLeft', 'KeyA']);
-const RIGHT = new Set(['ArrowRight', 'KeyD']);
-const CONFIRM = new Set(['Space', 'Enter']);
-const PAUSE = new Set(['KeyP', 'Escape']);
+export function createInput(canvas, onGesture) {
+  const held = new Set();
+  const pressed = new Set();
+  const clicks = [];
+  let pointer = null;
+  let logScroll = 0;
+  const position = event => {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (event.clientX - rect.left) * VIEW.width / rect.width,
+      y: (event.clientY - rect.top) * VIEW.height / rect.height,
+    };
+  };
 
-export function createInput(target) {
-  let left = false;
-  let right = false;
-  let actions = 0;
-
-  window.addEventListener('keydown', (event) => {
-    if (LEFT.has(event.code)) left = true;
-    else if (RIGHT.has(event.code)) right = true;
-    else if (CONFIRM.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_CONFIRM;
-    } else if (PAUSE.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_PAUSE;
-    } else return;
+  window.addEventListener('keydown', event => {
+    if (!KEYS.has(event.code) || event.metaKey || event.ctrlKey || event.altKey) return;
     event.preventDefault();
+    if (!event.repeat) {
+      pressed.add(event.code);
+      onGesture();
+    }
+    held.add(event.code);
   });
-  window.addEventListener('keyup', (event) => {
-    if (LEFT.has(event.code)) left = false;
-    else if (RIGHT.has(event.code)) right = false;
-  });
-  // A key released while the tab is hidden never sends keyup: let go of everything on blur.
+  window.addEventListener('keyup', event => held.delete(event.code));
   window.addEventListener('blur', () => {
-    left = false;
-    right = false;
+    held.clear();
+    pressed.clear();
   });
-  target.addEventListener('pointerdown', () => {
-    actions |= ACTION_CONFIRM;
+  canvas.addEventListener('pointermove', event => { pointer = position(event); });
+  canvas.addEventListener('pointerleave', () => { pointer = null; });
+  canvas.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    canvas.focus({ preventScroll: true });
+    pointer = position(event);
+    clicks.push(pointer);
+    onGesture();
   });
+  canvas.addEventListener('wheel', event => {
+    const point = position(event);
+    if (point.x < VIEW.mapWidth || point.y < VIEW.top || point.y >= VIEW.bottom) return;
+    event.preventDefault();
+    logScroll += Math.sign(event.deltaY);
+  }, { passive: false });
+
+  const axis = (positive, alternatePositive, negative, alternateNegative) =>
+    Number(held.has(positive) || held.has(alternatePositive)) -
+    Number(held.has(negative) || held.has(alternateNegative));
 
   return {
-    /** -1 for left, 1 for right, 0 for neither or both. */
-    direction() {
-      return (right ? 1 : 0) - (left ? 1 : 0);
+    get pointer() { return pointer; },
+    read() {
+      const keys = new Set(pressed);
+      const points = clicks.splice(0);
+      const scroll = logScroll;
+      logScroll = 0;
+      pressed.clear();
+      return { keys, clicks: points, scroll };
     },
-    /** The one-shot presses since the last call, as ACTION_* flags. */
-    takeActions() {
-      const taken = actions;
-      actions = 0;
-      return taken;
+    flight() {
+      return {
+        thrust: {
+          x: axis('KeyD', 'ArrowRight', 'KeyA', 'ArrowLeft'),
+          y: axis('KeyS', 'ArrowDown', 'KeyW', 'ArrowUp'),
+        },
+        brake: held.has('Space'),
+        mine: held.has('KeyE'),
+      };
     },
   };
 }
