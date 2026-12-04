@@ -41,11 +41,9 @@ export const BELT = {
   autoMineSpeed: 43,
   miningRange: 29,
   miningDelay: 0.55,
-  damageCooldown: 0.7,
+  damageCooldown: 1,
   restitution: 0.65,
-  damagePerSpeed: 0.094,
-  minDamage: 5,
-  maxDamage: 22,
+  damage: 10,
 };
 
 export const SOLAR = {

@@ -18,8 +18,9 @@ Run `node serve.ts` with Node 22.18+ and open http://localhost:8080. Any static 
 | WASD or arrow keys | Thrust in the chosen direction. Release to coast. |
 | Space | Brake and disengage autopilot |
 | Click space, a site, or the minimap | Set a waypoint or fly to survey range |
-| E | Scan or dock nearby. Hold to mine at low speed in Korrin’s Belt. |
-| 1–7 at Haven | Use station services or buy an upgrade |
+| E | Scan or dock nearby. Hold to mine at low speed in Korrin’s Belt. E or Esc closes the station panel. |
+| F / R / S at the station | Refuel / repair / sell ore. Use the down arrow to thrust down while the panel is open. |
+| 1–4 or click at the station | Buy an upgrade with its number key, or click any available station service |
 | Tab | Open the named system chart |
 | P / M | Pause / mute |
 | R after the mission | Restart |

@@ -25,15 +25,16 @@ export function serviceOptions(state) {
   const fuelUnits = Math.min(Math.ceil(state.maxFuel - state.fuel), Math.floor(state.credits / MARKET.fuel));
   const hullUnits = Math.min(Math.ceil(FLIGHT.maxHull - state.hull), Math.floor(state.credits / MARKET.repair));
   return [
-    { id: 'fuel', name: 'Refuel', detail: `${MARKET.fuel} CR per fuel`, cost: fuelUnits * MARKET.fuel, units: fuelUnits, available: fuelUnits > 0,
+    { id: 'fuel', key: 'F', name: 'Refuel', detail: `${MARKET.fuel} CR per fuel`, cost: fuelUnits * MARKET.fuel, units: fuelUnits, available: fuelUnits > 0,
       status: state.fuel === state.maxFuel ? 'FULL' : 'LOW FUNDS' },
-    { id: 'repair', name: 'Repair hull', detail: `${MARKET.repair} CR per hull`, cost: hullUnits * MARKET.repair, units: hullUnits, available: hullUnits > 0,
+    { id: 'repair', key: 'R', name: 'Repair hull', detail: `${MARKET.repair} CR per hull`, cost: hullUnits * MARKET.repair, units: hullUnits, available: hullUnits > 0,
       status: state.hull === FLIGHT.maxHull ? 'FULL' : 'LOW FUNDS' },
-    { id: 'sell', name: 'Sell all ore', detail: `${MARKET.ore} CR per ore`, cost: -state.ore * MARKET.ore, units: state.ore, available: state.ore > 0, status: 'EMPTY' },
-    ...UPGRADES.map(upgrade => ({
+    { id: 'sell', key: 'S', name: 'Sell all ore', detail: `${MARKET.ore} CR per ore`, cost: -state.ore * MARKET.ore, units: state.ore, available: state.ore > 0, status: 'EMPTY' },
+    ...UPGRADES.map((upgrade, index) => ({
       ...upgrade,
+      key: String(index + 1),
       available: !state.upgrades[upgrade.id] && state.credits >= upgrade.cost,
-      status: state.upgrades[upgrade.id] ? 'FITTED' : 'LOW FUNDS',
+      status: state.upgrades[upgrade.id] ? 'OWNED' : 'LOW FUNDS',
     })),
   ];
 }
@@ -85,7 +86,7 @@ export function createWorld(seed = 1) {
   };
 
   let events = [];
-  let damageReady = 0;
+  let asteroidDamageReady = 0;
   let miningReady = 0;
   let lowFuel = false;
   let lowHull = false;
@@ -248,7 +249,7 @@ export function createWorld(seed = 1) {
     const ship = state.ship;
     const departing = state.destination && state.destination.site !== 'haven'
       && distance(state.destination, HAVEN) > FLIGHT.dockRange;
-    if (departing || input.thrust?.x || input.thrust?.y) return;
+    if ((departing && !input.interact) || input.thrust?.x || input.thrust?.y) return;
     if (distance(ship, HAVEN) > FLIGHT.dockRange) return;
     if (Math.hypot(ship.vx, ship.vy) > (input.interact ? FLIGHT.dockSpeed : FLIGHT.surveySpeed)) return;
     state.docked = true;
@@ -299,12 +300,11 @@ export function createWorld(seed = 1) {
         ship.vx -= inbound * nx * (1 + BELT.restitution);
         ship.vy -= inbound * ny * (1 + BELT.restitution);
       }
-      if (state.time >= damageReady) {
-        damageReady = state.time + BELT.damageCooldown;
-        const baseDamage = clamp(speed * BELT.damagePerSpeed, BELT.minDamage, BELT.maxDamage);
-        const damage = Math.round(baseDamage * (state.upgrades.shield ? UPGRADE.shield.damage : 1));
+      if (state.time + 1e-9 >= asteroidDamageReady) {
+        asteroidDamageReady = state.time + BELT.damageCooldown;
+        const damage = Math.round(BELT.damage * (state.upgrades.shield ? UPGRADE.shield.damage : 1));
         state.hull = Math.max(0, state.hull - damage);
-        log('impact', 'Asteroid impact', [`Hull integrity −${damage}.`]);
+        log('impact', 'Asteroid impact', [`${damage} hull damage.`]);
       }
     }
   }

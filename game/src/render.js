@@ -497,14 +497,19 @@ function drawSpace(ctx, state, camera, art, time) {
   ctx.save();
   ctx.scale(camera.zoom, camera.zoom);
   ctx.translate(-camera.x, -camera.y);
-  const right = camera.x + MW / camera.zoom;
-  const bottom = camera.y + BOTTOM / camera.zoom;
+  ctx.rotate(camera.roll ?? 0);
+  const corners = [[0, 0], [MW, 0], [0, BOTTOM], [MW, BOTTOM]]
+    .map(([x, y]) => unprojected({ x, y }, camera));
+  const left = Math.min(...corners.map(point => point.x));
+  const top = Math.min(...corners.map(point => point.y));
+  const right = Math.max(...corners.map(point => point.x));
+  const bottom = Math.max(...corners.map(point => point.y));
   const step = 160;
   ctx.lineWidth = 1;
   ctx.strokeStyle = '#abc6ed1e';
   ctx.beginPath();
-  for (let x = Math.ceil(camera.x / step) * step; x < right; x += step) {
-    for (let y = Math.ceil(camera.y / step) * step; y < bottom; y += step) {
+  for (let x = Math.ceil(left / step) * step; x < right; x += step) {
+    for (let y = Math.ceil(top / step) * step; y < bottom; y += step) {
       ctx.moveTo(x - 4, y);
       ctx.lineTo(x + 4, y);
       ctx.moveTo(x, y - 4);
@@ -519,12 +524,12 @@ function drawSpace(ctx, state, camera, art, time) {
 
   for (const site of state.sites) {
     const margin = site.radius + 300;
-    if (site.x < camera.x - margin || site.y < camera.y - margin || site.x > right + margin || site.y > bottom + margin) continue;
+    if (site.x < left - margin || site.y < top - margin || site.x > right + margin || site.y > bottom + margin) continue;
     drawSiteArt(ctx, site, art.planets[site.id], time);
     drawSurvey(ctx, site, state.scanning === site.id, time);
   }
   for (const rock of state.asteroids) {
-    if (!rock.mined && rock.x >= camera.x - 40 && rock.y >= camera.y - 40 && rock.x <= right + 40 && rock.y <= bottom + 40) {
+    if (!rock.mined && rock.x >= left - 40 && rock.y >= top - 40 && rock.x <= right + 40 && rock.y <= bottom + 40) {
       drawRock(ctx, rock, time, art.rocks[rock.id]);
     }
   }
@@ -580,21 +585,36 @@ function drawFlare(ctx, state, time) {
   ctx.restore();
 }
 
+function rotated({ x, y }, angle) {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return { x: x * cos - y * sin, y: x * sin + y * cos };
+}
+
 function projected(point, camera) {
-  return { x: (point.x - camera.x) * camera.zoom, y: (point.y - camera.y) * camera.zoom };
+  const { x, y } = camera.roll ? rotated(point, camera.roll) : point;
+  return { x: (x - camera.x) * camera.zoom, y: (y - camera.y) * camera.zoom };
+}
+
+function unprojected(point, camera) {
+  const origin = { x: point.x / camera.zoom + camera.x, y: point.y / camera.zoom + camera.y };
+  return camera.roll ? rotated(origin, -camera.roll) : origin;
 }
 
 function siteLabels(ctx, state, camera) {
   for (const site of state.sites) {
     const screen = projected(site, camera);
-    const y = screen.y + (site.kind === 'belt' ? -site.radius - 19 : site.radius + 31) * camera.zoom;
-    if (screen.x < 34 || screen.x > MW - 34 || y < TOP + 26 || y > BOTTOM - 24) continue;
+    let y = screen.y + (site.kind === 'belt' ? -site.radius - 19 : site.radius + 31) * camera.zoom;
+    if (camera.roll && y > BOTTOM - 24) y = screen.y - (site.radius + 22) * camera.zoom;
+    const edge = camera.roll ? 16 : 34;
+    if (screen.x < edge || screen.x > MW - edge || y < TOP + 26 || y > BOTTOM - 24) continue;
     const active = state.selected === site.id || state.scanning === site.id;
     ctx.font = `700 15px ${UI}`;
     const width = ctx.measureText(site.name).width + 37;
-    box(ctx, screen.x - width / 2, y - 17, width, 26, '#0a1424e8', active ? site.color + '9e' : '#385068a0');
-    diamond(ctx, screen.x - width / 2 + 13, y - 4, 3.5, site.charted ? C.mint : site.color, site.charted);
-    text(ctx, site.name, screen.x - width / 2 + 23, y + 1, { size: 15, weight: 700 });
+    const x = camera.roll ? clamp(screen.x - width / 2, 8, MW - width - 8) : screen.x - width / 2;
+    box(ctx, x, y - 17, width, 26, '#0a1424e8', active ? site.color + '9e' : '#385068a0');
+    diamond(ctx, x + 13, y - 4, 3.5, site.charted ? C.mint : site.color, site.charted);
+    text(ctx, site.name, x + 23, y + 1, { size: 15, weight: 700 });
     if (state.scanning === site.id) {
       text(ctx, 'SURVEY ' + Math.floor(site.progress * 100) + '%', screen.x, y + 26,
         { ...small(C.mint), align: 'center' });
@@ -602,7 +622,7 @@ function siteLabels(ctx, state, camera) {
   }
 }
 
-function sectorCoordinates(ctx, state) {
+function sectorCoordinates(ctx, state, showObjective) {
   const { ship, destination, docked, flare } = state;
   box(ctx, 22, 94, 224, 31, '#0b1524e7');
   text(ctx, 'X ' + String(Math.round(ship.x)).padStart(4, '0'), 34, 114, small(C.soft));
@@ -610,6 +630,20 @@ function sectorCoordinates(ctx, state) {
   text(ctx, 'Y ' + String(Math.round(ship.y)).padStart(4, '0'), 112, 114, small(C.soft));
   rule(ctx, 179.5, 101, 179.5, 118);
   text(ctx, String(Math.round(Math.hypot(ship.vx, ship.vy))).padStart(3, '0') + ' V', 190, 114, small(C.soft));
+  if (showObjective) {
+    let nearest;
+    let gap = Infinity;
+    for (const site of state.sites) {
+      if (site.charted) continue;
+      const range = distance(ship, site);
+      if (range >= gap) continue;
+      nearest = site;
+      gap = range;
+    }
+    const hint = nearest ? `NEXT: ${nearest.name} — ${Math.round(gap)}u` : 'ALL SITES CHARTED';
+    box(ctx, 22, 129, 281, 26, '#0b1524e7');
+    text(ctx, hint, 34, 146, small(C.mint));
+  }
   if (flare.phase !== 'quiet') {
     const warning = flare.phase === 'warning'
       ? 'SOLAR FLARE IN ' + Math.max(1, Math.ceil(flare.at - state.time)) + 'S'
@@ -620,7 +654,7 @@ function sectorCoordinates(ctx, state) {
   } else if (destination || docked) {
     box(ctx, MW - 178, 94, 156, 31, '#0d1c2ae8', '#3b6369');
     diamond(ctx, MW - 162, 109, 4, C.mint);
-    text(ctx, destination ? 'AUTOPILOT' : 'DOCKED', MW - 151, 114, small(C.mint));
+    text(ctx, destination ? 'AUTOPILOT' : 'DOCKED · E', MW - 151, 114, small(C.mint));
   }
 }
 
@@ -739,11 +773,11 @@ function plot(ctx, state, area, full = false) {
   ctx.restore();
 }
 
-function minimap(ctx, state, register) {
-  const x = 22;
+function minimap(ctx, state, register, screen) {
   const y = 484;
   const w = 269;
   const h = 169;
+  const x = screen === 'title' ? MW - w - 22 : 22;
   const area = { x: x + 11, y: y + 39, w: w - 22, h: h - 49 };
   box(ctx, x, y, w, h, '#0b1525ef', '#3a5168');
   text(ctx, 'SYSTEM CHART', x + 12, y + 25, { size: 14, weight: 800, tracking: 0.8 });
@@ -765,6 +799,8 @@ function button(ctx, register, label, hint, x, y, w, action, pointer) {
 function titleScreen(ctx, state, camera, time, register, pointer) {
   const haven = state.sites[0];
   const p = projected(haven, camera);
+  const inner = 113 * camera.zoom;
+  const outer = 155 * camera.zoom;
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, TOP, MW, BOTTOM - TOP);
@@ -772,46 +808,45 @@ function titleScreen(ctx, state, camera, time, register, pointer) {
   ctx.strokeStyle = '#9ae6ed2e';
   ctx.setLineDash([3, 9]);
   ctx.lineWidth = 1.4;
-  circle(ctx, p.x, p.y, 150);
-  circle(ctx, p.x, p.y, 206);
+  circle(ctx, p.x, p.y, inner);
+  circle(ctx, p.x, p.y, outer);
   ctx.setLineDash([]);
   for (const angle of [0.13, 2.52, 3.65, 5.22]) {
     ctx.strokeStyle = '#82d1d099';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, 206, angle, angle + 0.18);
+    ctx.arc(p.x, p.y, outer, angle, angle + 0.18);
     ctx.stroke();
   }
   const beam = time * 0.36;
-  circle(ctx, p.x + Math.cos(beam) * 150, p.y + Math.sin(beam) * 150, 3.2, C.mint);
+  circle(ctx, p.x + Math.cos(beam) * inner, p.y + Math.sin(beam) * inner, 2, C.mint);
   ctx.restore();
 
-  const shade = ctx.createLinearGradient(0, 0, 581, 0);
-  shade.addColorStop(0, '#080e1df7');
-  shade.addColorStop(0.7, '#080e1ddb');
+  const shade = ctx.createRadialGradient(319, 327, 81, 319, 327, 270);
+  shade.addColorStop(0, '#080e1db0');
   shade.addColorStop(1, '#080e1d00');
   ctx.fillStyle = shade;
-  ctx.fillRect(0, TOP, 581, BOTTOM - TOP);
+  ctx.fillRect(0, TOP, MW, BOTTOM - TOP);
 
-  rule(ctx, 41, 141.5, 91, 141.5, C.mint);
-  text(ctx, 'MERIDIAN SURVEY  /  2187', 104, 146, small(C.mint));
-  text(ctx, 'VEYL', 35, 248, { size: 110, weight: 850, tracking: 3 });
-  text(ctx, 'REACH', 35, 341, { size: 110, weight: 850, tracking: 1, color: '#a7efd9' });
-  text(ctx, 'Aurora’s Promise vanished in this system.', 42, 379, { size: 18, color: C.soft });
-  text(ctx, 'Take the Kestrel out and chart all ten sites.', 42, 404, { size: 18, color: C.soft });
-  button(ctx, register, 'Launch the Kestrel', 'ENTER', 42, 424, 260, 'launch', pointer);
+  rule(ctx, 168, 178.5, 218, 178.5, C.mint);
+  text(ctx, 'MERIDIAN SURVEY  /  2187', 231, 183, small(C.mint));
+  text(ctx, 'VEYL', 162, 274, { size: 110, weight: 850, tracking: 3 });
+  text(ctx, 'REACH', 162, 367, { size: 110, weight: 850, tracking: 1, color: '#a7efd9' });
+  text(ctx, 'Aurora’s Promise vanished in this system.', 169, 403, { size: 18, color: C.soft });
+  text(ctx, 'Take the Kestrel out and chart all ten sites.', 169, 428, { size: 18, color: C.soft });
+  button(ctx, register, 'Launch the Kestrel', 'ENTER', 169, 448, 260, 'launch', pointer);
 }
 
 function dockPanel(ctx, state, register, pointer) {
-  const x = 330;
-  const y = 152;
-  const w = 599;
+  const x = 483;
+  const y = 147;
+  const w = 447;
   const h = 475;
-  box(ctx, x, y, w, h, '#0b1627fa', '#456775');
+  box(ctx, x, y, w, h, '#0b1627fa', '#5e9b9b');
   ctx.fillStyle = C.mint;
   ctx.fillRect(x + 1, y + 1, w - 2, 3);
   register(x, y, w, h, { type: 'block' });
-  text(ctx, 'STATION SERVICES', x + 22, y + 31, small(C.mint));
+  text(ctx, 'STATION', x + 22, y + 31, small(C.mint));
   text(ctx, 'Haven Anchorage', x + 22, y + 64, { size: 27, weight: 800 });
   const closeX = x + w - 45;
   box(ctx, closeX, y + 18, 25, 25, '#16283a');
@@ -825,12 +860,13 @@ function dockPanel(ctx, state, register, pointer) {
     const hasPointer = pointer && pointer.x >= rowX && pointer.x <= rowX + rowW
       && pointer.y >= rowY && pointer.y <= rowY + 44;
     box(ctx, rowX, rowY, rowW, 44, hasPointer && option.available ? '#1b3643' : '#111f32');
-    key(ctx, String(index + 1), rowX + 9, rowY + 10, option.available ? C.mint : C.dim);
+    key(ctx, option.key, rowX + 9, rowY + 10, option.available ? C.mint : C.dim);
     text(ctx, option.name, rowX + 46, rowY + 18, { weight: 750, size: 14 });
     text(ctx, option.detail, rowX + 46, rowY + 36, { color: C.soft, size: 12 });
     const charge = option.cost < 0 ? '+' + currency(-option.cost) + ' CR' : currency(option.cost) + ' CR';
-    text(ctx, option.available ? charge : option.status, rowX + rowW - 12, rowY + 27,
-      { ...small(option.available ? C.mint : C.dim), align: 'right' });
+    const status = option.units === undefined ? `${charge} · ${option.status}` : option.status;
+    text(ctx, option.available ? charge : status, rowX + rowW - 12, rowY + 27,
+      { ...small(option.available || option.status === 'OWNED' ? C.mint : C.dim), align: 'right' });
     if (option.available) register(rowX, rowY, rowW, 44, { type: 'service', id: option.id });
   });
   text(ctx, 'E / ESC to close   ·   Thrust or plot a course to undock', x + 23, y + h - 19,
@@ -871,8 +907,8 @@ function statusScreen(ctx, state, screen, best, register, pointer) {
   }[screen];
   const x = paused ? 202 : 71;
   const y = paused ? 226 : 163;
-  const w = paused ? 548 : 689;
-  const h = paused ? 221 : 409;
+  const w = paused ? 548 : success ? Math.round(MW * 0.62) : 689;
+  const h = paused ? 221 : success ? 397 : 409;
   const accent = paused || success ? C.mint : C.amber;
   ctx.fillStyle = '#0509186b';
   ctx.fillRect(0, TOP, MW, BOTTOM - TOP);
@@ -889,7 +925,7 @@ function statusScreen(ctx, state, screen, best, register, pointer) {
       ['CREDITS EARNED', currency(state.stats.creditsEarned)], ['ORE MINED', currency(state.stats.oreMined)],
     ];
     stats.forEach(([label, value], index) => {
-      const sx = x + 29 + index * 161;
+      const sx = x + 29 + index * (success ? (w - 58) / stats.length : 161);
       text(ctx, label, sx, y + 174, small());
       text(ctx, value, sx, y + 212, { size: 29, color: C.text, font: MONO, weight: 700 });
     });
@@ -904,8 +940,15 @@ function statusScreen(ctx, state, screen, best, register, pointer) {
 }
 
 function currentCamera(state, screen) {
-  const home = state.sites[0];
-  if (screen === 'title') return { x: home.x - 676 / 1.33, y: home.y - 357 / 1.33, zoom: 1.33 };
+  if (screen === 'title') {
+    const home = state.sites[0];
+    const star = state.sites.find(site => site.kind === 'star');
+    const zoom = 0.41;
+    const roll = 0.25;
+    const midpoint = rotated({ x: (home.x + star.x) / 2, y: (home.y + star.y) / 2 }, roll);
+    // Bias the midpoint left to make room for Mirell on the right.
+    return { x: midpoint.x - 382 / zoom, y: midpoint.y - (TOP + BOTTOM) / 2 / zoom, zoom, roll };
+  }
   if (screen === 'complete' || screen === 'wrecked' || screen === 'stranded') {
     return { x: state.ship.x - 642, y: state.ship.y - 387, zoom: 1 };
   }
@@ -988,7 +1031,7 @@ export function createRenderer(canvas) {
           && point.y <= symbol.y + (area.w > 500 ? 24 : 9);
       });
     } else if (point.x < MW && point.y >= TOP && point.y < BOTTOM) {
-      waypoint = { x: point.x / camera.zoom + camera.x, y: point.y / camera.zoom + camera.y };
+      waypoint = unprojected(point, camera);
       const candidates = activeState.sites.filter(item => distance(item, waypoint) <= item.radius + 20
         || (Math.abs(waypoint.x - item.x) < item.name.length * 4.3 + 18
         && Math.abs(waypoint.y - item.y - (item.kind === 'belt' ? -item.radius - 19 : item.radius + 31)) <= 25));
@@ -1011,7 +1054,7 @@ export function createRenderer(canvas) {
     ctx.clip();
     drawSpace(ctx, state, camera, art, time);
     siteLabels(ctx, state, camera);
-    if (screen !== 'title') sectorCoordinates(ctx, state);
+    if (screen !== 'title') sectorCoordinates(ctx, state, screen === 'play' || screen === 'complete');
     ctx.restore();
 
     drawHud(ctx, state, muted);
@@ -1019,8 +1062,8 @@ export function createRenderer(canvas) {
     footer(ctx, screen);
     drawLog(ctx, state, logOffset, register);
     if (screen === 'title') titleScreen(ctx, state, camera, time, register, pointer);
-    minimap(ctx, state, register);
-    if (screen === 'play' && dockOpen) dockPanel(ctx, state, register, pointer);
+    minimap(ctx, state, register, screen);
+    if (screen === 'play' && dockOpen && !chartOpen) dockPanel(ctx, state, register, pointer);
     if (screen === 'play' && chartOpen) chartPanel(ctx, state, register);
     if (screen !== 'title' && screen !== 'play') statusScreen(ctx, state, screen, best, register, pointer);
     const hovered = pointer && resolveClick(pointer);

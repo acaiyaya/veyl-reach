@@ -27,13 +27,30 @@ export function boot(canvas, status, search = window.location.search) {
   let world = createWorld(seed);
   let screen = applyShot(world, query.get('shot')) ?? 'title';
   let stagedPlay = screen === 'play';
-  let dockOpen = false;
+  let dockOpen = screen === 'play' && world.state.docked;
   let chartOpen = false;
   let logOffset = 0;
   let best = bestScore();
   let pending = {};
   let accumulator = 0;
   let previous;
+
+  window.__veylState = () => {
+    const { ship, fuel, maxFuel, hull, ore, credits, charted, sites, log, destination, scanning,
+      upgrades, time, docked } = world.state;
+    const { x, y, vx, vy } = ship;
+    return {
+      screen, x, y, vx, vy, fuel, fuelMax: maxFuel, hull, hullMax: FLIGHT.maxHull, ore, credits, charted,
+      chartedNames: sites.filter(site => site.charted).map(site => site.name),
+      logCount: log.length,
+      waypoint: destination ? { ...destination } : null,
+      surveyTarget: scanning,
+      surveyProgress: scanning ? sites.find(site => site.id === scanning).progress : 0,
+      upgrades: { ...upgrades },
+      time, docked,
+      stationOpen: screen === 'play' && dockOpen && !chartOpen,
+    };
+  };
 
   renderer.reset(world.state);
   if (screen === 'play') announce('Kestrel in flight. Five sites charted. Pyrrhos survey underway.');
@@ -45,13 +62,13 @@ export function boot(canvas, status, search = window.location.search) {
 
   function launch() {
     screen = 'play';
-    announce('Mission launched. You are docked at Haven Anchorage. Press E for station services.');
+    dockOpen = world.state.docked;
+    announce('Mission launched. Station services are open at Haven Anchorage.');
   }
 
   function restart() {
     world = createWorld(seed);
     renderer.reset(world.state);
-    dockOpen = false;
     chartOpen = false;
     logOffset = 0;
     pending = {};
@@ -105,7 +122,7 @@ export function boot(canvas, status, search = window.location.search) {
         dockOpen = false;
         break;
       case 'service':
-        pending.service = action.id;
+        if (dockOpen && !chartOpen) pending.service = action.id;
         break;
       case 'site':
         chartOpen = false;
@@ -149,10 +166,11 @@ export function boot(canvas, status, search = window.location.search) {
     if (keys.has('KeyE')) {
       if (dockOpen) dockOpen = false;
       else pending.interact = true;
+      return;
     }
     if (dockOpen) {
-      const index = [...keys].find(key => key.startsWith('Digit'));
-      if (index) pending.service = serviceOptions(world.state)[Number(index.slice(-1)) - 1].id;
+      const option = serviceOptions(world.state).find(({ key }) => keys.has('Key' + key) || keys.has('Digit' + key));
+      if (option?.available) pending.service = option.id;
     }
   }
 
@@ -187,7 +205,7 @@ export function boot(canvas, status, search = window.location.search) {
     handleKeys(keys);
     scrollLog(scroll);
     clicks.forEach(handleClick);
-    const flight = input.flight();
+    const flight = input.flight(dockOpen);
     // Keep the composed play preset steady until the pilot flies or issues an order.
     if (stagedPlay && (flight.thrust.x || flight.thrust.y || flight.brake || Object.keys(pending).length)) stagedPlay = false;
     const moving = screen === 'play' && !chartOpen && !stagedPlay;

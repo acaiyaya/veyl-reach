@@ -2,8 +2,8 @@ import { VIEW } from './config.js';
 
 const KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'Space', 'KeyE', 'Enter', 'Escape', 'KeyP', 'KeyM', 'KeyR', 'Tab',
-  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7',
+  'Space', 'KeyE', 'Enter', 'Escape', 'KeyP', 'KeyM', 'KeyF', 'KeyR', 'Tab',
+  'Digit1', 'Digit2', 'Digit3', 'Digit4',
 ]);
 
 export function createInput(canvas, onGesture) {
@@ -64,11 +64,11 @@ export function createInput(canvas, onGesture) {
       pressed.clear();
       return { keys, clicks: points, scroll };
     },
-    flight() {
+    flight(stationOpen) {
       return {
         thrust: {
           x: axis('KeyD', 'ArrowRight', 'KeyA', 'ArrowLeft'),
-          y: axis('KeyS', 'ArrowDown', 'KeyW', 'ArrowUp'),
+          y: axis(stationOpen ? null : 'KeyS', 'ArrowDown', 'KeyW', 'ArrowUp'),
         },
         brake: held.has('Space'),
         mine: held.has('KeyE'),
