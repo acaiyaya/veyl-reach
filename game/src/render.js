@@ -601,8 +601,9 @@ function unprojected(point, camera) {
   return camera.roll ? rotated(origin, -camera.roll) : origin;
 }
 
-function siteLabels(ctx, state, camera) {
+function siteLabels(ctx, state, camera, isTitle) {
   for (const site of state.sites) {
+    if (isTitle && site.id === 'belt') continue; // The title covers this label.
     const screen = projected(site, camera);
     let y = screen.y + (site.kind === 'belt' ? -site.radius - 19 : site.radius + 31) * camera.zoom;
     if (camera.roll && y > BOTTOM - 24) y = screen.y - (site.radius + 22) * camera.zoom;
@@ -864,9 +865,15 @@ function dockPanel(ctx, state, register, pointer) {
     text(ctx, option.name, rowX + 46, rowY + 18, { weight: 750, size: 14 });
     text(ctx, option.detail, rowX + 46, rowY + 36, { color: C.soft, size: 12 });
     const charge = option.cost < 0 ? '+' + currency(-option.cost) + ' CR' : currency(option.cost) + ' CR';
-    const status = option.units === undefined ? `${charge} · ${option.status}` : option.status;
-    text(ctx, option.available ? charge : status, rowX + rowW - 12, rowY + 27,
-      { ...small(option.available || option.status === 'OWNED' ? C.mint : C.dim), align: 'right' });
+    const right = rowX + rowW - 12;
+    const amountStyle = { ...small(option.available || option.status === 'OWNED' ? C.mint : C.dim), align: 'right' };
+    if (!option.available && option.units === undefined) {
+      const statusX = right - 80;
+      text(ctx, charge, statusX - 16, rowY + 18, amountStyle);
+      text(ctx, option.status, statusX, rowY + 18, { ...amountStyle, align: 'left' });
+    } else {
+      text(ctx, option.available ? charge : option.status, right, rowY + 27, amountStyle);
+    }
     if (option.available) register(rowX, rowY, rowW, 44, { type: 'service', id: option.id });
   });
   text(ctx, 'E / ESC to close   ·   Thrust or plot a course to undock', x + 23, y + h - 19,
@@ -1053,7 +1060,7 @@ export function createRenderer(canvas) {
     ctx.rect(0, TOP, MW, BOTTOM - TOP);
     ctx.clip();
     drawSpace(ctx, state, camera, art, time);
-    siteLabels(ctx, state, camera);
+    siteLabels(ctx, state, camera, screen === 'title');
     if (screen !== 'title') sectorCoordinates(ctx, state, screen === 'play' || screen === 'complete');
     ctx.restore();
 

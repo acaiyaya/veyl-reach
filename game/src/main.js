@@ -53,7 +53,10 @@ export function boot(canvas, status, search = window.location.search) {
   };
 
   renderer.reset(world.state);
-  if (screen === 'play') announce('Kestrel in flight. Five sites charted. Pyrrhos survey underway.');
+  if (screen === 'play') {
+    announce(world.state.docked ? 'Docked at Haven Anchorage. Station services are open. Three sites charted.'
+      : 'Kestrel in flight. Five sites charted. Pyrrhos survey underway.');
+  }
   if (screen === 'complete') announce('Mission complete. All ten sites charted. Press R to restart.');
 
   function announce(message) {
@@ -206,7 +209,7 @@ export function boot(canvas, status, search = window.location.search) {
     scrollLog(scroll);
     clicks.forEach(handleClick);
     const flight = input.flight(dockOpen);
-    // Keep the composed play preset steady until the pilot flies or issues an order.
+    // Keep the staged presets steady until the pilot flies or issues an order.
     if (stagedPlay && (flight.thrust.x || flight.thrust.y || flight.brake || Object.keys(pending).length)) stagedPlay = false;
     const moving = screen === 'play' && !chartOpen && !stagedPlay;
     if (moving) {

@@ -25,6 +25,16 @@ function position(state, id, dx, dy, angle) {
 export function applyShot(world, name) {
   const { state } = world;
   if (name === 'start') return 'title';
+  if (name === 'station') {
+    mark(state, 'haven', 3);
+    mark(state, 'belt', 41);
+    entry(state, 44, 'mine', '+6 ore recovered', 'Korrin’s Belt · cargo secured.');
+    mark(state, 'cinderhold', 67);
+    Object.assign(state, { time: 160, fuel: 78, hull: 92, credits: 320, ore: 6 });
+    Object.assign(state.stats, { fuelUsed: 22, oreMined: 6 });
+    state.flare.at += state.time;
+    return 'play';
+  }
   if (name !== 'play' && name !== 'end') return null;
 
   mark(state, 'haven', 3);
